@@ -1,6 +1,8 @@
 """Сборщик лонгридов ВТБ Образования для Moodle.
 
-На выходе один HTML-фрагмент <div class="vl-root">: все стили внутри тегов, без скриптов.
+Три самостоятельных элемента, каждый — отдельный HTML-файл для вставки в Moodle:
+build_intro — вводный блок, build_video — видео-лекция, build — лонгрид.
+Каждый файл — один <div class="vl-root">: все стили внутри тегов, без скриптов.
 Правила оформления и когда какой блок брать: references/style.md. Пример: examples/demo.py.
 """
 import base64
@@ -75,10 +77,10 @@ def _inner(html, size, color, lh, strong=BLACK):
     return html.replace("<b>", f'<strong style="font-weight: {MEDIUM}; color: {strong};">').replace("</b>", "</strong>")
 
 
-def _box(html, id="", pad=f"{PAD_Y} {CARD_X}"):
+def _box(html, id="", pad=f"{PAD_Y} {CARD_X}", gap=GAP):
     ident = f' id="{id}"' if id else ""
     return (f'<div{ident} class="vl-card" style="background: {WHITE}; border-radius: 20px; padding: {pad}; '
-            f'margin: 0 0 {GAP}; min-width: 0;">{html}</div>\n')
+            f'margin: 0 0 {gap}; min-width: 0;">{html}</div>\n')
 
 
 def _cap(t):
@@ -254,6 +256,27 @@ def quiz(question, *options, label="Выберите ответ и провер�
 
 
 # --- Страница -------------------------------------------------------------------------------
+def _write(path, id, body, font, what):
+    """Обернуть в vl-root, подставить стили текста и шрифт, записать файл."""
+    font = font or os.environ.get("VTB_OMEGA_FONT")
+    text = f"{FONT} font-size: 18px; line-height: 1.45; color: {TEXT}; max-width: 780px;"
+    for a, b in (("<p>", f'<p style="margin: 0 0 16px; {text}">'),
+                 ("<ul>", f'<ul style="margin: 0 0 18px; padding: 0 0 0 22px; {text}">'),
+                 ("<li>", '<li style="margin: 0 0 8px;">'),
+                 ("<b>", f'<strong style="font-weight: {MEDIUM}; color: {BLACK};">'), ("</b>", "</strong>")):
+        body = body.replace(a, b)
+    face = (f'<style>@font-face{{font-family:"VTB Omega UI";src:url({_data(font, "font/woff2")}) format("woff2");'
+            f'font-weight:400 700;font-style:normal;font-display:swap}}</style>\n' if font else "")
+    html = (f'<div id="vtb-lr-{id}" class="vl-root" style="{FONT} color: {TEXT}; font-size: 18px; line-height: 1.45; max-width: '
+            f'1200px; box-sizing: border-box; margin: 0 auto; padding: clamp(8px,1.8vw,20px); background: {PAGE}; border-radius: '
+            f'24px; text-align: left; overflow-wrap: break-word;">\n{face}{typo(body.replace("@ID@", id))}\n</div>\n')
+    # BOM: фрагмент без <meta charset> правильно откроется и сам по себе, в браузере
+    with open(path, "w", encoding="utf-8-sig") as f:
+        f.write(html)
+    print(f"{path}: {what}, {len(html.encode()) // 1024} КБ, шрифт {'встроен' if font else 'не встроен'}")
+    return html
+
+
 def section(title, lead, *blocks, time=""):
     """Раздел: белая карточка. lead — вывод одной фразой, time — таймкод «05:21 – 07:13»."""
     stamp = (f'<span style="display: inline-block; margin: 0 0 12px; padding: 5px 10px; border-radius: 8px; background: {PAGE}; '
@@ -283,47 +306,59 @@ def lecturer(name, role, photo=None):
     return dict(name=name, role=role, photo=photo)
 
 
-def _intro(learn, who):
+def _lecturer(who):
+    circle = "display: block; width: 96px; height: 96px; border-radius: 50%; margin: 0 0 20px;"
+    if who["photo"]:
+        src = who["photo"]
+        if not src.startswith(("http", "data:")):
+            src = _data(src, "image/png" if src.lower().endswith(".png") else "image/jpeg")
+        face = f'<img src="{src}" alt="{who["name"]}" width="96" height="96" style="{circle} object-fit: cover; border: 0;">'
+    else:
+        face = (f'<div style="{circle} background: {GRAD}; box-sizing: border-box; padding: 26px;">'
+                f'{_icon("graduation", True, 44)}</div>')
+    return (f'<div style="flex: 1 1 260px; align-self: flex-start; min-width: 0; box-sizing: border-box; background: {PAGE}; '
+            f'border-radius: 16px; padding: 24px;">{face}<div style="{FONT} font-size: 15px; line-height: 1.3; color: {MUTED}; margin: 0 0 6px;">'
+            f'Лекцию читает</div><div style="{FONT} font-size: 20px; line-height: 1.2; font-weight: {MEDIUM}; color: {BLACK}; '
+            f'margin: 0 0 8px;">{who["name"]}</div><div style="{FONT} font-size: 15px; line-height: 1.4; color: {MUTED};">'
+            f'{who["role"]}</div></div>')
+
+
+def build_intro(path, id, title, lead, tags, learn, who=None, font=None):
+    """Вводный блок отдельным файлом: теги, название, описание, «Чему научитесь» и лектор.
+
+    tags — первый «Модуль N», затем темы; learn — 3–4 умения; who — lecturer(…).
+    """
+    def chip(x, main=False):
+        return (f'<span style="display: inline-block; padding: 7px 12px; margin: 0 8px 8px 0; border-radius: 8px; background: '
+                f'{BLUE if main else PAGE}; color: {WHITE if main else MUTED}; {FONT} font-size: 14px; line-height: 1.2; '
+                f'white-space: nowrap;">{x}</span>')
+    topics = "".join(chip(x) for x in tags[1:])
     marks = "".join(
-        f'<div style="display: flex; gap: 14px; align-items: flex-start; border-top: 1px solid {LINE}; padding: 15px 0 16px;">'
+        f'<div style="display: flex; gap: 14px; align-items: flex-start; border-top: 1px solid {LINE}; padding: 14px 0 15px;">'
         f'{_mark(CHECK, 24)}<div style="min-width: 0; {FONT} font-size: 17px; line-height: 1.35; color: {TEXT};">{x}</div></div>'
         for x in learn)
-    left = (f'<div style="flex: 3 1 380px; min-width: 0;">{h2("Чему научитесь")}<div style="margin: 24px 0 0;">{marks}</div></div>'
-            if learn else "")
-    right = ""
-    if who:
-        circle = "display: block; width: 96px; height: 96px; border-radius: 50%; margin: 0 0 20px;"
-        if who["photo"]:
-            src = who["photo"]
-            if not src.startswith(("http", "data:")):
-                src = _data(src, "image/png" if src.lower().endswith(".png") else "image/jpeg")
-            face = f'<img src="{src}" alt="{who["name"]}" width="96" height="96" style="{circle} object-fit: cover; border: 0;">'
-        else:
-            face = (f'<div style="{circle} background: {GRAD}; box-sizing: border-box; padding: 26px;">'
-                    f'{_icon("graduation", True, 44)}</div>')
-        right = (f'<div style="flex: 1 1 260px; min-width: 0; box-sizing: border-box; background: {PAGE}; border-radius: 16px; '
-                 f'padding: 24px;">{face}<div style="{FONT} font-size: 15px; line-height: 1.3; color: {MUTED}; margin: 0 0 6px;">'
-                 f'Лекцию читает</div><div style="{FONT} font-size: 20px; line-height: 1.2; font-weight: {MEDIUM}; color: {BLACK}; '
-                 f'margin: 0 0 8px;">{who["name"]}</div><div style="{FONT} font-size: 15px; line-height: 1.4; color: {MUTED};">'
-                 f'{who["role"]}</div></div>')
-    return _box(f'<div style="display: flex; flex-wrap: wrap; gap: 24px clamp(20px,3vw,48px);">{left}{right}</div>')
+    left = (f'<div style="flex: 3 1 380px; min-width: 0;"><div style="margin: 0 0 10px;">{chip(tags[0], True)}</div>'
+            f'{h2(title).replace("letter-spacing: 0;", "letter-spacing: 0; text-wrap: balance;")}'
+            f'<p style="margin: 12px 0 0; {FONT} font-size: 18px; line-height: 1.4; color: {MUTED}; max-width: 640px; text-wrap: pretty;">{lead}</p>'
+            f'{h3("Чему научитесь", 28)}<div>{marks}</div><div style="border-top: 1px solid {LINE}; padding: 18px 0 0; margin: 0 0 '
+            f'-8px;">{topics}</div></div>')
+    body = _box(f'<div style="display: flex; flex-wrap: wrap; gap: 24px clamp(20px,3vw,48px);">{left}'
+                f'{_lecturer(who) if who else ""}</div>', gap="0")
+    return _write(path, id, body, font, "вводный блок")
 
 
 VIDEO_LINK = "ССЫЛКА-НА-ВИДЕО"
 
 
-def video(url=None, duration="", embed=False, caption="Смотрите целиком или по таймкодам: они указаны в каждом разделе."):
-    """Видеолекция: обложка с кнопкой, которая открывает url; embed=True — плеер прямо на странице (iframe).
+def build_video(path, id, title, url=None, duration="", embed=False, font=None,
+                caption="Смотрите целиком или по таймкодам: они указаны в тексте лекции."):
+    """Видео-лекция отдельным файлом: обложка с кнопкой, которая открывает url; embed=True — плеер на странице (iframe).
 
     Без url в HTML остаётся метка ССЫЛКА-НА-ВИДЕО, check.py о ней напомнит.
     """
-    return dict(url=url, duration=duration, embed=embed, caption=caption)
-
-
-def _video(v, title):
     frame = "position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0;"
-    if v["embed"] and v["url"]:
-        inner = (f'<iframe src="{v["url"]}" title="Видео-лекция: {title}" style="{frame}" allow="fullscreen; '
+    if embed and url:
+        inner = (f'<iframe src="{url}" title="Видео-лекция: {title}" style="{frame}" allow="fullscreen; '
                  f'picture-in-picture" allowfullscreen="allowfullscreen" loading="lazy"></iframe>')
     else:
         play = ("data:image/svg+xml;base64," + base64.b64encode(
@@ -331,17 +366,18 @@ def _video(v, title):
             f'<path d="M36 28.5v31a2 2 0 0 0 3.1 1.7l23.4-15.5a2 2 0 0 0 0-3.4L39.1 26.8a2 2 0 0 0-3.1 1.7z" fill="{BLUE}"/></svg>'
             .encode()).decode())
         time = (f'<span style="flex: 0 0 auto; {FONT} font-size: clamp(13px,1.4vw,16px); line-height: 1.3; color: {WHITE};">'
-                f'{v["duration"]}</span>' if v["duration"] else "")
-        inner = (f'<a href="{v["url"] or VIDEO_LINK}" target="_blank" rel="noopener" style="{frame} display: flex; '
+                f'{duration}</span>' if duration else "")
+        inner = (f'<a href="{url or VIDEO_LINK}" target="_blank" rel="noopener" style="{frame} display: flex; '
                  f'align-items: center; justify-content: center; background: {GRAD_HERO}; text-decoration: none;"><img '
                  f'src="{play}" alt="Смотреть видео-лекцию" style="display: block; width: clamp(56px,7vw,88px); height: auto; '
                  f'margin: 0; border: 0;"><span style="position: absolute; left: 0; right: 0; bottom: 0; display: flex; '
                  f'align-items: flex-end; justify-content: space-between; gap: 16px; padding: clamp(14px,2.4vw,30px);"><span '
                  f'style="min-width: 0; {FONT} font-size: clamp(15px,1.9vw,22px); line-height: 1.2; color: {WHITE};">{title}'
                  f'</span>{time}</span></a>')
-    return _box(f'{h2("Видео-лекция")}<p style="margin: 10px 0 24px; {FONT} font-size: 18px; line-height: 1.35; color: {MUTED}; '
-                f'max-width: 860px;">{v["caption"]}</p><div style="position: relative; overflow: hidden; height: 0; padding: '
-                f'0 0 56.25%; border-radius: 16px; background: {NAVY};">{inner}</div>')
+    body = _box(f'{h2("Видео-лекция")}<p style="margin: 10px 0 24px; {FONT} font-size: 18px; line-height: 1.35; color: {MUTED}; '
+                f'max-width: 860px;">{caption}</p><div style="position: relative; overflow: hidden; height: 0; padding: '
+                f'0 0 56.25%; border-radius: 16px; background: {NAVY};">{inner}</div>', gap="0")
+    return _write(path, id, body, font, "видео")
 
 
 def _toc(id, titles):
@@ -365,20 +401,13 @@ def _remember(items):
             f'{cells}</div></div>\n')
 
 
-def build(path, id, title, lead, tags, sections, learn=(), who=None, clip=None, remember=(), practice="", next="", font=None):
+def build(path, id, title, lead, tags, sections, remember=(), practice="", next="", font=None):
     """Собрать лонгрид и записать в файл.
 
-    learn — 3–4 умения, who — lecturer(…): вводный блок сразу под шапкой.
-    clip — video(…): блок видео перед содержанием.
     id — латиницей, уникальный на странице Moodle. font — путь к vtb-OmegaUI-Regular-VF.woff2 (или переменная
     окружения VTB_OMEGA_FONT): шрифт встроится в файл. Без него сработает системный запасной.
     """
-    font = font or os.environ.get("VTB_OMEGA_FONT")
     body = _hero(title, lead, tags)
-    if learn or who:
-        body += _intro(learn, who)
-    if clip:
-        body += _video(clip, title)
     body += _toc(id, [s["title"] for s in sections])
     for i, s in enumerate(sections, 1):
         body += _box(s["html"], id=f"{id}-s{i}", pad=f"{PAD_Y} {CARD_X} clamp(6px,1.7vw,20px)")
@@ -390,19 +419,4 @@ def build(path, id, title, lead, tags, sections, learn=(), who=None, clip=None, 
     if next:
         body += _box(f'<div style="{FONT} font-size: 17px; line-height: 1.35; color: {MUTED};">{next}</div>',
                      pad=f"24px {CARD_X}")
-    text = f"{FONT} font-size: 18px; line-height: 1.45; color: {TEXT}; max-width: 780px;"
-    for a, b in (("<p>", f'<p style="margin: 0 0 16px; {text}">'),
-                 ("<ul>", f'<ul style="margin: 0 0 18px; padding: 0 0 0 22px; {text}">'),
-                 ("<li>", '<li style="margin: 0 0 8px;">'),
-                 ("<b>", f'<strong style="font-weight: {MEDIUM}; color: {BLACK};">'), ("</b>", "</strong>")):
-        body = body.replace(a, b)
-    face = (f'<style>@font-face{{font-family:"VTB Omega UI";src:url({_data(font, "font/woff2")}) format("woff2");'
-            f'font-weight:400 700;font-style:normal;font-display:swap}}</style>\n' if font else "")
-    html = (f'<div id="vtb-lr-{id}" class="vl-root" style="{FONT} color: {TEXT}; font-size: 18px; line-height: 1.45; max-width: '
-            f'1200px; box-sizing: border-box; margin: 0 auto; padding: clamp(8px,1.8vw,20px); background: {PAGE}; border-radius: '
-            f'24px; text-align: left; overflow-wrap: break-word;">\n{face}{typo(body.replace("@ID@", id))}\n</div>\n')
-    # BOM: фрагмент без <meta charset> правильно откроется и сам по себе, в браузере
-    with open(path, "w", encoding="utf-8-sig") as f:
-        f.write(html)
-    print(f"{path}: {len(html.encode()) // 1024} КБ, разделов {len(sections)}, шрифт {'встроен' if font else 'не встроен'}")
-    return html
+    return _write(path, id, body, font, f"лонгрид, разделов {len(sections)}")

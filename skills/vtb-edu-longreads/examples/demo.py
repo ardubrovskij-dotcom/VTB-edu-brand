@@ -1,10 +1,13 @@
-"""Демо со всеми блоками. Запуск: python3 examples/demo.py [куда.html]. Тема учебная, цифры условные."""
+"""Демо со всеми блоками: вводный блок, видео и лонгрид — три файла.
+
+Запуск: python3 examples/demo.py [папка]. Тема учебная, цифры условные.
+"""
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
-from longread import (build, card, cards, flow, h3, lecturer, note, p, quiz, reveal, section, split, table,
-                      task, ul, video)
+from longread import (build, build_intro, build_video, card, cards, flow, h3, lecturer, note, p, quiz, reveal, section, split,
+                      table, task, ul)
 
 sections = [
     section(
@@ -43,14 +46,20 @@ sections = [
              ("накопления", False, "Накопления остаются у вас, платёж уходит банку."))),
 ]
 
-build(sys.argv[1] if len(sys.argv) > 1 else "demo.html",
-      id="demo", title="Личный бюджет с нуля",
-      lead="Как разложить доходы и расходы по группам, посчитать остаток и не забыть о редких тратах.",
-      tags=["Модуль 1", "Доходы", "Расходы", "Накопления"], sections=sections,
-      learn=["Раскладывать доходы и расходы по группам", "Считать остаток за месяц",
-             "Закладывать в бюджет траты, которые бывают раз в год"],
-      who=lecturer("Имя Фамилия", "Должность или короткая справка о лекторе"),
-      clip=video("https://example.com/video", duration="9 минут"),
+out = sys.argv[1] if len(sys.argv) > 1 else "."
+os.makedirs(out, exist_ok=True)
+title = "Личный бюджет с нуля"
+lead = "Как разложить доходы и расходы по группам, посчитать остаток и не забыть о редких тратах."
+tags = ["Модуль 1", "Доходы", "Расходы", "Накопления"]
+
+build_intro(os.path.join(out, "demo_1_intro.html"), "demo-intro", title, lead, tags,
+            learn=["Раскладывать доходы и расходы по группам", "Считать остаток за месяц",
+                   "Закладывать в бюджет траты, которые бывают раз в год"],
+            who=lecturer("Имя Фамилия", "Должность или короткая справка о лекторе"))
+
+build_video(os.path.join(out, "demo_2_video.html"), "demo-video", title, "https://example.com/video", "9 минут")
+
+build(os.path.join(out, "demo_3_longread.html"), "demo", title, lead, tags, sections,
       remember=["Бюджет составляют на период заранее.", "Накопления — отдельная строка, а не остаток.",
                 "Редкие расходы делят на 12 месяцев."],
       practice="Составьте бюджет на следующий месяц и найдите в нём один расход, который можно сократить.",
